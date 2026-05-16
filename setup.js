@@ -1,4 +1,4 @@
-// Using native fetch in Node 18+
+
 const fs = require('fs');
 
 async function setup() {
