@@ -87,3 +87,48 @@ For real-time notifications, a **WebSocket** approach is best.
   2. Server maps the connection ID to the user's ID.
   3. When a `POST /notifications` is triggered, the backend creates the DB record and then emits an event `new_notification` through the WebSocket to the specific user's connection.
   4. The frontend listens to `new_notification` and updates the UI without a page reload.
+
+## Stage 2
+
+### Database Selection
+**Choice**: PostgreSQL
+**Why**: Notifications require strict data integrity and consistency, which relational databases like PostgreSQL excel at (ACID compliance). Since notifications are structured (user, title, message, status), a relational schema perfectly maps to the data model. PostgreSQL also offers excellent indexing (B-Tree, BRIN) and JSONB support if we want to store metadata in the future.
+
+### Database Schema
+```sql
+CREATE TYPE notification_type AS ENUM ('Event', 'Result', 'Placement');
+
+CREATE TABLE notifications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id INT NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    message TEXT NOT NULL,
+    type notification_type NOT NULL,
+    is_read BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Scaling Problems & Solutions
+
+As the data volume increases (e.g., millions of rows):
+1. **Slow Queries**: Fetching unread notifications will require a full table scan.
+   - **Solution**: Implementing Indexes (specifically composite indexes on `user_id`, `is_read`, and `created_at`).
+2. **Storage and Memory Overhead**: Massive amounts of data will slow down write speeds and consume significant disk space.
+   - **Solution**: Implement Table Partitioning (e.g., partitioning by `created_at` so old notifications can be archived or dropped easily).
+3. **Payload Size**: Returning thousands of notifications to the client will crash the app and strain network bandwidth.
+   - **Solution**: Cursor-based Pagination limits data transfer to small, manageable chunks.
+
+### Sample Queries
+```sql
+-- Create a new notification
+INSERT INTO notifications (user_id, title, message, type)
+VALUES (1042, 'Placement Drive', 'New drive tomorrow', 'Placement');
+
+-- Fetch unread notifications for a user
+SELECT id, title, message, type, created_at
+FROM notifications
+WHERE user_id = 1042 AND is_read = false
+ORDER BY created_at DESC
+LIMIT 20;
+```
